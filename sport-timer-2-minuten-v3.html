@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="de">
+<head><script type='text/javascript' nonce='cu72chrIBOCoymlvx9RQbw==' src='https://contribution.usercontent.google.com/vEs_negcZq5e75G2czmkwlsO9lVslXVZeOF1LYbTP4AAO1oiGilepRabBBP9zEqIB8VxAiAJ46xhAY2OieyQfkr9ZKj3ZXWxgJ0pj8jkGD2MdXwx632AxCOAGiJZOAPcZ8spz6u5WC0hzrGJBXM75uhZqpLlfbEBwCtLWZE6WPCYC7y00RuuxTj8VYmv6qC4u-qjIg-86zEdy2JXATRZvnvVR-rReyL7jVbpJ4DOsIGGKGXgDYhOEsWKBx3f4Os8fcjO-8WqejEZIeRDb-cP2u7K7a7kfUNTHJNbADM1VPmI0_9fP2-bqRQJgbNQ-5zTo3obRtydiTLuTNnYMUbf37dcWvEpzkiCLB2LEXEgQoRwhY3hqXcIcyV7EAuXSWSZbYP7ybMbOalbQgJbEbg30gU4hWUtxJxTFT4kYtqipC5eqDJ-6QRCd23E-LT7kGLn_QSOe_fCbVZ2QJU3C591UtwFpSPvf3YAwclfWamU9tD2qgGnDVxfRPT7g2Wh_2ex2ITVfYj0z2Ecs5P1uJ8vaivBR1jIPUkHYGZ4aPNxoRT3yhVJ1uw1wURmUnuPidojQGByulYjMTPsy-mEaz3zQkCQPrHjqiQhzdnL0pSpxBoGxNd3gSBzvD36AvyKLIhLZIORATo2OtyQ2weP9xCfPDdd7IRHrFcFaPgDXQVCPl9821qQS3t3UxUTgzoho8-uQorZwwri4xnijdymvaIbQnfQs1OETn03ekb3QFDpyDL3ig'></script>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no"/>
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<title>Sport-Timer</title>
+<style>
+  :root {
+    font-family: -apple-system, system-ui, sans-serif;
+    color: #fff;
+    background: #0f172a;
+    -webkit-text-size-adjust: 100%;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 24px;
+    padding: 24px;
+    text-align: center;
+    -webkit-user-select: none;
+    user-select: none;
+    touch-action: manipulation;
+  }
+
+  #time {
+    font-size: 22vw;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+  }
+  #note {
+    font-size: 12vw;
+    font-weight: 700;
+    min-height: 14vw;
+    color: #93c5fd;
+  }
+  #intervals {
+    font-size: 16px;
+    color: #94a3b8;
+    letter-spacing: 2px;
+    min-height: 20px;
+  }
+
+  #startBtn {
+    font-size: 28px;
+    font-weight: 700;
+    color: #fff;
+    background: #2563eb;
+    border: none;
+    border-radius: 24px;
+    padding: 28px 64px;
+    box-shadow: 0 8px 0 #1e40af;
+    cursor: pointer;
+  }
+  #startBtn:active { transform: translateY(4px); box-shadow: 0 4px 0 #1e40af; }
+  #startBtn.running { background: #dc2626; box-shadow: 0 8px 0 #991b1b; }
+</style>
+</head>
+<body>
+  <div id="time">2:00</div>
+  <div id="note">&nbsp;</div>
+  <div id="intervals"></div>
+  <button id="startBtn">Start</button>
+
+<script>
+  // Helle Tingsha-Oktave: C6 bis C7 (Basis C4 * 4)
+  const NOTES = [
+    { label: "Do",  hz: 261.63 * 4 },
+    { label: "Re",  hz: 293.66 * 4 },
+    { label: "Mi",  hz: 329.63 * 4 },
+    { label: "Fa",  hz: 349.23 * 4 },
+    { label: "Sol", hz: 392.00 * 4 },
+    { label: "La",  hz: 440.00 * 4 },
+    { label: "Si",  hz: 493.88 * 4 },
+    { label: "Do'", hz: 523.25 * 4 }
+  ];
+  const TOTAL = 120;        // Sekunden
+  const STEP = 15;          // Signal alle 15 Sekunden -> 8 Signale
+
+  const timeEl = document.getElementById("time");
+  const noteEl = document.getElementById("note");
+  const intervalsEl = document.getElementById("intervals");
+  const btn = document.getElementById("startBtn");
+
+  const tickHz = 1000;      // Sekunden-Ton in den letzten 10 Sekunden
+  let lastTickSecond = null;
+  let audioCtx = null;
+  let endAt = 0;
+  let tickTimer = null;
+  let nextBeepIndex = 0;
+
+  // Kurzer Tick-Ton für den 10-Sekunden-Countdown
+  function beep(hz, when, duration) {
+    [[hz, "triangle", 0.7], [hz * 2, "sine", 0.25]].forEach(([f, type, vol]) => {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.value = f;
+      gain.gain.setValueAtTime(0.0001, when);
+      gain.gain.linearRampToValueAtTime(vol, when + 0.01);
+      gain.gain.setValueAtTime(vol, when + duration * 0.6);
+      gain.gain.exponentialRampToValueAtTime(0.0001, when + duration);
+      osc.connect(gain).connect(audioCtx.destination);
+      osc.start(when);
+      osc.stop(when + duration + 0.05);
+    });
+  }
+
+  // Heller Tingsha-Zimbelklang (leicht verstimmtes Sinus-Paar + Oktav-Brillanz)
+  function playTingsha(hz, when, duration = 2.6) {
+    const beatOffset = hz * 0.0026;
+    const levelScale = hz > 1500 ? 0.85 : 1.0;
+
+    const partials = [
+      { f: hz,              vol: 0.26 * levelScale, dur: duration,        attack: 0.005 },
+      { f: hz + beatOffset, vol: 0.24 * levelScale, dur: duration,        attack: 0.005 },
+      { f: hz * 2,          vol: 0.08 * levelScale, dur: duration * 0.56, attack: 0.004 }
+    ];
+
+    partials.forEach(p => {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(p.f, when);
+
+      gain.gain.setValueAtTime(0.0001, when);
+      gain.gain.linearRampToValueAtTime(p.vol, when + p.attack);
+      gain.gain.exponentialRampToValueAtTime(0.0001, when + p.dur);
+
+      osc.connect(gain).connect(audioCtx.destination);
+      osc.start(when);
+      osc.stop(when + p.dur + 0.08);
+    });
+  }
+
+  // Beim k-ten Signal die Tingsha-Skala von Do bis zur k-ten Note spielen
+  function playScale(k) {
+    if (!audioCtx) return;
+    const t0 = audioCtx.currentTime + 0.05;
+    const step = 0.45;
+    for (let i = 0; i <= k && i < NOTES.length; i++) {
+      playTingsha(NOTES[i].hz, t0 + i * step, 2.4);
+    }
+  }
+
+  function fmt(s) {
+    s = Math.max(0, Math.ceil(s));
+    return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+  }
+
+  function update() {
+    const left = (endAt - Date.now()) / 1000;
+    timeEl.textContent = fmt(left);
+    if (left <= 0) finish();
+  }
+
+  function finish() {
+    clearInterval(tickTimer);
+    tickTimer = null;
+    timeEl.textContent = "0:00";
+
+    // Abschluss: kräftige, lang ausklingende Tibetische Klangschale
+    if (audioCtx) {
+      const t0 = audioCtx.currentTime + 0.05;
+      const partials = [
+        { f: 220.0,  vol: 0.62, dur: 7.0, attack: 0.05 },
+        { f: 221.8,  vol: 0.54, dur: 6.8, attack: 0.05 },
+        { f: 616.0,  vol: 0.24, dur: 5.0, attack: 0.04 },
+        { f: 618.5,  vol: 0.20, dur: 4.8, attack: 0.04 },
+        { f: 1188.0, vol: 0.09, dur: 3.2, attack: 0.03 }
+      ];
+
+      partials.forEach(p => {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(p.f, t0);
+
+        gain.gain.setValueAtTime(0.0001, t0);
+        gain.gain.linearRampToValueAtTime(p.vol, t0 + p.attack);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + p.dur);
+
+        osc.connect(gain).connect(audioCtx.destination);
+        osc.start(t0);
+        osc.stop(t0 + p.dur + 0.1);
+      });
+    }
+
+    // noteEl.textContent = "Fertig! 🎉";
+    btn.textContent = "Start";
+    btn.classList.remove("running");
+  }
+
+  btn.addEventListener("click", () => {
+    if (btn.classList.contains("running")) {
+      // Abbrechen / Zurücksetzen
+      clearInterval(tickTimer);
+      tickTimer = null;
+      noteEl.innerHTML = "&nbsp;";
+      intervalsEl.textContent = "";
+      timeEl.textContent = "2:00";
+      nextBeepIndex = 0;
+      btn.textContent = "Start";
+      btn.classList.remove("running");
+      return;
+    }
+
+    // Audio auf iOS erst durch Nutzereingabe freischalten
+    if (!audioCtx) {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      audioCtx = new Ctx();
+    }
+    if (audioCtx.state === "suspended") audioCtx.resume();
+
+    nextBeepIndex = 0;
+    lastTickSecond = null;
+    endAt = Date.now() + TOTAL * 1000;
+    btn.textContent = "Stopp";
+    btn.classList.add("running");
+    update();
+
+    tickTimer = setInterval(() => {
+      const left = (endAt - Date.now()) / 1000;
+      const elapsed = TOTAL - left;
+
+      // Sekunden-Ton in den letzten 10 Sekunden
+      if (left > 0 && left <= 10) {
+        const sec = Math.ceil(left);
+        if (sec !== lastTickSecond) {
+          lastTickSecond = sec;
+          beep(tickHz, audioCtx.currentTime + 0.01, 0.12);
+        }
+      }
+
+      // Signal alle 15 Sekunden
+      const dueIndex = Math.floor(elapsed / STEP);
+      if (dueIndex >= nextBeepIndex && dueIndex < NOTES.length) {
+        nextBeepIndex = dueIndex + 1;
+        playScale(dueIndex);
+        intervalsEl.textContent = NOTES.slice(0, dueIndex + 1).map(n => n.label).join(" · ");
+      }
+      update();
+    }, 100);
+  });
+</script>
+</body>
+</html>
